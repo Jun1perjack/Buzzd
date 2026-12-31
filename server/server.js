@@ -20,6 +20,9 @@ const PORT = parseInt(process.env.PORT || '3000', 10);
 const VERCEL_URL = (process.env.VERCEL_URL || 'http://localhost:5500').replace(/\/$/, '');
 const PING_INTERVAL_MS = 30_000;
 
+// Set when there is no tunnel: phones then load the page and connect over the LAN.
+let lanBase = null;
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function getLanIp() {
@@ -63,8 +66,9 @@ app.use(express.static(FRONTEND_DIR));
 app.get('/health', (_req, res) => res.send('OK'));
 
 app.get('/status', (_req, res) => {
-  // Include vercelUrl so the host page can build correct player join links
-  res.json({ ...roomManager.getStatus(), vercelUrl: process.env.VERCEL_URL || null });
+  // Include vercelUrl so the host page can build correct player join links.
+  // An https page can't open a ws:// socket, so on the LAN this server serves the page too.
+  res.json({ ...roomManager.getStatus(), vercelUrl: lanBase || process.env.VERCEL_URL || null });
 });
 
 app.get('/games', (_req, res) => {
@@ -127,6 +131,11 @@ wss.on('close', () => clearInterval(pingInterval));
 
 // ── Startup ───────────────────────────────────────────────────────────────────
 
+function useLan(lanIp) {
+  lanBase = `http://${lanIp}:${PORT}`;
+  roomManager.setNgrokUrl(lanBase);
+}
+
 async function start() {
   await controller.init();
   await gameManager.init(process.env.ROMS_DIR, process.env.STEAMGRIDDB_API_KEY, process.env.ROMS_FILTER);
@@ -160,9 +169,10 @@ async function start() {
       console.warn(`[ngrok] Failed to start tunnel: ${err.message}`);
       const lanIp = getLanIp();
       if (lanIp) {
+        useLan(lanIp);
         wsUrl = `ws://${lanIp}:${PORT}`;
-        joinUrl = `${VERCEL_URL}/?server=${encodeURIComponent(wsUrl)}&code=${roomCode}`;
-        hostUrl = `${VERCEL_URL}/host?server=${encodeURIComponent(`http://${lanIp}:${PORT}`)}`;
+        joinUrl = `${lanBase}/?server=${encodeURIComponent(wsUrl)}&code=${roomCode}`;
+        hostUrl = `${lanBase}/host`;
         console.warn(`[ngrok] Falling back to LAN IP: ${lanIp} — players must be on the same network.`);
       } else {
         console.warn('[ngrok] No LAN IP found — players will need to connect manually.');
@@ -172,9 +182,10 @@ async function start() {
     console.log('[ngrok] No NGROK_AUTHTOKEN set — skipping tunnel. Players must be on the same network.');
     const lanIp = getLanIp();
     if (lanIp) {
+      useLan(lanIp);
       wsUrl = `ws://${lanIp}:${PORT}`;
-      joinUrl = `${VERCEL_URL}/?server=${encodeURIComponent(wsUrl)}&code=${roomCode}`;
-      hostUrl = `${VERCEL_URL}/host?server=${encodeURIComponent(`http://${lanIp}:${PORT}`)}`;
+      joinUrl = `${lanBase}/?server=${encodeURIComponent(wsUrl)}&code=${roomCode}`;
+      hostUrl = `${lanBase}/host`;
       console.log(`[ngrok] LAN fallback: ${lanIp}`);
     }
   }
