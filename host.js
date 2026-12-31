@@ -1,201 +1,86 @@
 'use strict';
 
-let ngrokBase = null;  // the https:// URL of the server
-let pollTimer = null;
-let joinUrl = null;
+const POLL_INTERVAL_MS = 1500;
+const HEADERS = { 'ngrok-skip-browser-warning': 'true' };
+const $ = (id) => document.getElementById(id);
+const slots = document.querySelectorAll('.player-slot');
+let shownUrl = null;
 
-const POLL_INTERVAL_MS = 3000;
-const VERCEL_URL = window.location.origin;
+// Buzzd server to talk to: ?server= if given, else whatever served this page.
+let base = cleanUrl(new URL(location.href).searchParams.get('server') || location.origin);
 
-// ── DOM refs ─────────────────────────────────────────────────────────────────
+function cleanUrl(raw) {
+  const url = raw.trim().replace(/\/$/, '');
+  return /^https?:\/\//.test(url) ? url : `https://${url}`;
+}
 
-const ngrokInput = document.getElementById('ngrok-input');
-const btnConnect = document.getElementById('btn-connect-server');
-const serverStatus = document.getElementById('server-status');
-const setupSection = document.getElementById('setup-section');
-const dashSection = document.getElementById('dash-section');
-const roomCodeEl = document.getElementById('room-code');
-const joinUrlEl = document.getElementById('join-url-text');
-const btnCopy = document.getElementById('btn-copy');
-const qrCanvas = document.getElementById('qr-canvas');
-const playerSlots = document.querySelectorAll('.player-slot');
-const btnStartGame = document.getElementById('btn-start-game');
-const startStatus = document.getElementById('start-status');
-
-// ── Connect to server ─────────────────────────────────────────────────────────
-
-btnConnect.addEventListener('click', connectToServer);
-ngrokInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') connectToServer(); });
-
-// Auto-connect if ?server= param is present, or if we're running on localhost
-// (served directly from the Express server — no param needed)
-(function autoConnect() {
-  const srv = new URL(location.href).searchParams.get('server');
-  const target = srv || (location.hostname === 'localhost' ? location.origin : null);
-  if (!target) return;
-  setupSection.classList.add('hidden');
-  ngrokBase = target.startsWith('http') ? target.replace(/\/$/, '') : `https://${target}`;
-  fetchStatus()
-    .then(onServerConnected)
-    .catch((err) => {
-      setupSection.classList.remove('hidden');
-      serverStatus.textContent = `Auto-connect failed: ${err.message}`;
-      serverStatus.className = 'status-msg error';
-    });
-})();
-
-async function connectToServer() {
-  const raw = ngrokInput.value.trim().replace(/\/$/, '');
-  if (!raw) return;
-
-  ngrokBase = raw.startsWith('http') ? raw : `https://${raw}`;
-  btnConnect.disabled = true;
-  serverStatus.textContent = 'Connecting…';
-  serverStatus.className = 'status-msg';
-
-  try {
-    const data = await fetchStatus();
-    onServerConnected(data);
-  } catch (err) {
-    serverStatus.textContent = `Could not reach server: ${err.message}`;
-    serverStatus.className = 'status-msg error';
-    btnConnect.disabled = false;
-    ngrokBase = null;
+function setText(headline, hint, name) {
+  $('headline').textContent = headline;
+  $('hint').textContent = '';
+  if (name) {
+    const b = document.createElement('b');
+    b.textContent = name;
+    $('hint').append(b);
   }
+  $('hint').append(hint);
+}
+
+function render(data) {
+  const server = data.ngrokUrl || base;
+  const url = `${data.vercelUrl || location.origin}/?server=${encodeURIComponent(server.replace(/^http/, 'ws'))}&code=${data.roomCode}`;
+  if (url !== shownUrl && typeof QRCode !== 'undefined') {
+    $('qr-canvas').innerHTML = '';
+    new QRCode($('qr-canvas'), { text: url, width: 512, height: 512, correctLevel: QRCode.CorrectLevel.M });
+    $('room-code').textContent = data.roomCode;
+    shownUrl = url;
+  }
+
+  const players = data.players || [];
+  slots.forEach((el, i) => {
+    const p = players.find((x) => x.slot === i + 1);
+    const name = el.querySelector('.slot-name');
+    el.classList.toggle('joined', !!p);
+    el.classList.toggle('away', !!p && !p.connected);
+    name.classList.toggle('slot-empty', !p);
+    name.textContent = p ? p.name : 'Waiting';
+    el.querySelector('.slot-tag').textContent = p && !p.connected ? 'Reconnecting' : (p && i === 0 ? 'Player 1, host' : `Player ${i + 1}`);
+  });
+
+  const host = players.find((p) => p.slot === 1);
+  if (data.gameStarted) setText('Game on!', 'Eyes on the TV, thumbs on the buzzer.');
+  else if (host) setText(players.length === 4 ? 'Everyone\u2019s in!' : 'Who else is playing?', ' picks the game on their phone.', host.name);
+  else setText('Scan to grab a buzzer', `Point your phone camera at the code.${server.startsWith('http:') ? ' Use the same Wi-Fi as this TV.' : ''}`);
 }
 
 async function fetchStatus() {
-  const res = await fetch(`${ngrokBase}/status`, {
-    headers: { 'ngrok-skip-browser-warning': 'true' },
-  });
+  const res = await fetch(`${base}/status`, { headers: HEADERS });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
-function onServerConnected(data) {
-  const roomCode = data.roomCode;
-  // Use ngrok URL if available — that's what players on other devices can reach
-  const reachableBase = data.ngrokUrl || ngrokBase;
-  const wsUrl = reachableBase.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
-  // Use the Vercel frontend URL from the server if available, else fall back to this page's origin
-  const frontendBase = data.vercelUrl || VERCEL_URL;
-  joinUrl = `${frontendBase}/?server=${encodeURIComponent(wsUrl)}&code=${roomCode}`;
-
-  setupSection.classList.add('hidden');
-  dashSection.classList.remove('hidden');
-
-  roomCodeEl.textContent = roomCode;
-  joinUrlEl.textContent = joinUrl;
-
-  renderQR(joinUrl);
-  renderPlayers(data.players || []);
-
-  startPolling();
-}
-
-// ── Polling ───────────────────────────────────────────────────────────────────
-
-function startPolling() {
-  stopPolling();
-  pollTimer = setInterval(async () => {
-    try {
-      const data = await fetchStatus();
-      renderPlayers(data.players || []);
-    } catch {
-      // Silently ignore transient failures
-    }
-  }, POLL_INTERVAL_MS);
-}
-
-function stopPolling() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-}
-
-// ── Render players ────────────────────────────────────────────────────────────
-
-function renderPlayers(players) {
-  // Reset all slots
-  playerSlots.forEach((slot, idx) => {
-    const num = idx + 1;
-    const dot = slot.querySelector('.slot-dot');
-    const nameEl = slot.querySelector('.slot-name');
-    const player = players.find((p) => p.slot === num);
-
-    if (player) {
-      nameEl.textContent = player.slot === 1 ? `👑 ${player.name}` : player.name;
-      nameEl.classList.remove('slot-empty');
-      dot.className = `slot-dot${player.connected ? ' connected' : ''}`;
-    } else {
-      nameEl.textContent = 'Empty';
-      nameEl.classList.add('slot-empty');
-      dot.className = 'slot-dot';
-    }
-  });
-}
-
-// ── QR code ───────────────────────────────────────────────────────────────────
-
-function renderQR(url) {
-  if (typeof QRCode === 'undefined') return;
-  qrCanvas.innerHTML = '';
-  new QRCode(qrCanvas, {
-    text: url,
-    width: 300,
-    height: 300,
-    colorDark: '#000000',
-    colorLight: '#ffffff',
-    correctLevel: QRCode.CorrectLevel.M,
-  });
-}
-
-// ── Copy join URL ─────────────────────────────────────────────────────────────
-
-btnCopy.addEventListener('click', async () => {
-  if (!joinUrl) return;
+async function poll() {
   try {
-    await navigator.clipboard.writeText(joinUrl);
-    btnCopy.textContent = 'Copied!';
-    setTimeout(() => { btnCopy.textContent = 'Copy Link'; }, 2000);
+    render(await fetchStatus());
+  } catch { /* server restarting: keep the last screen */ }
+  setTimeout(poll, POLL_INTERVAL_MS);
+}
+
+async function connect() {
+  render(await fetchStatus());
+  $('connect').classList.add('hidden');
+  $('lobby').classList.remove('hidden');
+  setTimeout(poll, POLL_INTERVAL_MS);
+}
+
+$('connect').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  base = cleanUrl($('server-input').value);
+  $('connect-status').textContent = 'Connecting\u2026';
+  try {
+    await connect();
   } catch {
-    // Fallback: select the text
-    const range = document.createRange();
-    range.selectNode(joinUrlEl);
-    window.getSelection().removeAllRanges();
-    window.getSelection().addRange(range);
+    $('connect-status').textContent = 'No Buzzd server answered at that address. Check it and try again.';
   }
 });
 
-// ── Start Game ────────────────────────────────────────────────────────────────
-
-btnStartGame.addEventListener('click', async () => {
-  btnStartGame.disabled = true;
-  startStatus.textContent = 'Starting…';
-  startStatus.className = 'status-msg';
-  try {
-    const res = await fetch(`${ngrokBase}/start`, {
-      method: 'POST',
-      headers: { 'ngrok-skip-browser-warning': 'true' },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    startStatus.textContent = 'Game started!';
-    startStatus.className = 'status-msg ok';
-    btnStartGame.textContent = 'Game Running';
-  } catch (err) {
-    startStatus.textContent = `Failed: ${err.message}`;
-    startStatus.className = 'status-msg error';
-    btnStartGame.disabled = false;
-  }
-});
-
-// ── Reset (change ngrok URL) ──────────────────────────────────────────────────
-
-document.getElementById('btn-reset').addEventListener('click', () => {
-  stopPolling();
-  ngrokBase = null;
-  joinUrl = null;
-  setupSection.classList.remove('hidden');
-  dashSection.classList.add('hidden');
-  serverStatus.textContent = '';
-  serverStatus.className = 'status-msg';
-  btnConnect.disabled = false;
-});
+connect().catch(() => $('connect').classList.remove('hidden'));

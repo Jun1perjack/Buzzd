@@ -318,6 +318,7 @@ function showController(slot, name) {
   lobbyScreen.classList.add('hidden');
   pickerScreen.classList.add('hidden');
   controllerScreen.classList.remove('hidden');
+  controllerScreen.dataset.slot = slot; // player colour in the badge
   playerInfo.innerHTML = `Player <strong>${slot}</strong> — <strong>${name}</strong>`;
 
   if (name.toLowerCase() === 'silverhand') {

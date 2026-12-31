@@ -1,0 +1,49 @@
+@font-face { font-family: Fredoka; src: url(fredoka.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
+/* Buzzd TV lobby: sized to the screen so it reads from the sofa */
+:root { --u: min(1vh, 0.5625vw); --ink: #fff; --soft: #b9b1e6; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body { background: linear-gradient(#2a2068, #181141); color: var(--ink); font-family: Fredoka, ui-rounded, system-ui, sans-serif; }
+.hidden { display: none !important; }
+
+.lobby { height: 100%; display: grid; grid-template-rows: 1fr auto; gap: calc(5 * var(--u)); padding: calc(6 * var(--u)) calc(8 * var(--u)); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--u)); min-height: 0; }
+
+.logo { display: flex; align-items: center; gap: calc(2 * var(--u)); font-size: calc(5 * var(--u)); font-weight: 700; letter-spacing: 0.02em; line-height: 1; }
+.logo i { width: calc(5 * var(--u)); height: calc(5 * var(--u)); border-radius: 50%; background: #ff3151; box-shadow: 0 calc(0.7 * var(--u)) 0 #b30d2e; transform: translateY(calc(-0.35 * var(--u))); }
+.headline { margin-top: calc(5 * var(--u)); font-size: calc(10.5 * var(--u)); font-weight: 700; line-height: 1.02; letter-spacing: -0.01em; text-wrap: balance; }
+.hint { margin-top: calc(2.6 * var(--u)); font-size: calc(3.5 * var(--u)); line-height: 1.35; color: var(--soft); max-width: 24em; }
+.hint b { color: var(--ink); font-weight: 600; }
+
+.join { flex: none; text-align: center; }
+.qr { width: calc(44 * var(--u)); height: calc(44 * var(--u)); padding: calc(3 * var(--u)); border-radius: calc(4 * var(--u)); background: #fff; box-shadow: 0 calc(1.1 * var(--u)) 0 #0e0a2c; }
+.qr canvas { display: none !important; }
+.qr img { display: block !important; width: 100%; height: 100%; image-rendering: pixelated; }
+.room { margin-top: calc(3.4 * var(--u)); font-size: calc(3 * var(--u)); color: var(--soft); }
+.room span { color: var(--ink); font-weight: 600; letter-spacing: 0.12em; margin-left: 0.35em; }
+
+.stage { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(2.6 * var(--u)); }
+.player-slot { --c: #ffcf26; --lo: #c79a08; --on: #332600; height: calc(23 * var(--u)); padding: calc(3 * var(--u)); border-radius: calc(3 * var(--u)); display: flex; flex-direction: column; justify-content: space-between; background: rgba(8, 5, 28, 0.36); color: #8f86c4; transition: background 0.25s, color 0.25s, transform 0.25s, box-shadow 0.25s; }
+.player-slot:nth-child(2) { --c: #2b7fff; --lo: #1757bd; --on: #fff; }
+.player-slot:nth-child(3) { --c: #1fbf5c; --lo: #12873e; --on: #00240e; }
+.player-slot:nth-child(4) { --c: #c65cf5; --lo: #8a2fb5; --on: #25003a; }
+.slot-head { display: flex; align-items: center; justify-content: space-between; font-size: calc(2.7 * var(--u)); font-weight: 500; }
+.slot-dot { width: calc(3 * var(--u)); height: calc(3 * var(--u)); border-radius: 50%; border: calc(0.45 * var(--u)) solid var(--c); }
+.slot-name { font-size: calc(5 * var(--u)); font-weight: 600; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot-name.slot-empty { font-size: calc(3.4 * var(--u)); font-weight: 400; }
+.player-slot.joined { background: var(--c); color: var(--on); box-shadow: 0 calc(1.1 * var(--u)) 0 var(--lo); transform: translateY(calc(-1.1 * var(--u))); }
+.player-slot.joined .slot-dot { background: var(--on); border-color: var(--on); }
+.player-slot.away { opacity: 0.55; }
+
+/* Shown only when this page isn't served by a running Buzzd server */
+.connect { max-width: 620px; margin: 0 auto; padding: 18vh 24px 0; }
+.connect .logo { font-size: 44px; gap: 16px; }
+.connect .logo i { width: 44px; height: 44px; box-shadow: 0 6px 0 #b30d2e; transform: translateY(-3px); }
+.connect label { display: block; margin: 40px 0 10px; font-size: 20px; color: var(--soft); }
+.connect-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.connect input { flex: 1 1 260px; min-width: 0; padding: 14px 18px; border: 2px solid #5a4fa8; border-radius: 14px; background: #120d33; color: var(--ink); font: 400 18px Fredoka, system-ui, sans-serif; }
+.connect input:focus { outline: none; border-color: #ffcf26; }
+.connect button { padding: 14px 26px; border: 0; border-radius: 14px; background: #ff3151; box-shadow: 0 5px 0 #b30d2e; color: #fff; font: 600 18px Fredoka, system-ui, sans-serif; cursor: pointer; }
+.connect button:active { transform: translateY(4px); box-shadow: 0 1px 0 #b30d2e; }
+.connect button:focus-visible { outline: 3px solid #ffcf26; outline-offset: 3px; }
+.connect p { margin-top: 18px; min-height: 1.4em; color: #ff9aa9; }
